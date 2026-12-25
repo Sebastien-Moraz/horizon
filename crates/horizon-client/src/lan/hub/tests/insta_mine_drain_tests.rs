@@ -75,3 +75,65 @@ fn every_start_of_a_walking_insta_miner_is_handled_the_tick_it_arrives() {
         );
     }
 }
+
+/// The click let go before the client tick: `Minecraft.handleKeybinds` runs the queued click
+/// (ABORT of the left dig, START of the next one-hit block) and then `continueAttack` with the
+/// button up, whose `stopDestroyBlock` sends the ABORT of the left dig once more. The game
+/// breaks the one-hit block in the player tick from its one dig slot, so that second ABORT must
+/// not reach it in the same tick as the START: it waits for the next tick with the move.
+#[test]
+fn a_stale_abort_after_an_instant_start_waits_for_the_next_tick() {
+    let (mut hub, _rx) = hub_with_a_guest();
+    hub.guests.update(0, |g| g.load_timeout = 0);
+    let mut world = floor_at(1);
+    let [x, y, z] = hub.guests[0].position;
+    let left = 0;
+    let sent = [
+        action(2, left, 0),
+        action(0, 1, 1),
+        S::Punch(horizon_protocol::packets::Empty),
+        action(2, left, 0),
+        S::MovePlayerPos(play::MovePlayerPos {
+            x: x + 0.2,
+            y,
+            z,
+            flags: 1,
+        }),
+        S::ClientTickEnd(horizon_protocol::packets::Empty),
+    ];
+    hub.guests.update(0, |g| {
+        for packet in sent {
+            g.inbox.push_back(InboxItem::uncredited(packet));
+        }
+    });
+    let events = {
+        let (mut next_entity, border) = (2, crate::worldborder::WorldBorder::default());
+        hub.drain_packets(&mut make_ctx(&mut world, &mut next_entity, &border))
+    };
+    let digs: Vec<(i32, i32)> = events
+        .into_iter()
+        .filter_map(|event| match event {
+            HostEvent::Packet(_, p) => match *p {
+                S::PlayerAction(a) => Some((a.action, a.pos[0])),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        digs,
+        [(2, left), (0, 1)],
+        "the dig actions handed to the game this tick"
+    );
+    assert!(
+        matches!(
+            hub.guests[0].inbox.iter().collect::<Vec<_>>()[..],
+            [
+                InboxItem::Packet(S::PlayerAction(play::PlayerAction { action: 2, .. }), _),
+                InboxItem::Packet(S::MovePlayerPos(_), _),
+                InboxItem::Packet(S::ClientTickEnd(_), _)
+            ]
+        ),
+        "the stale ABORT waits with the move"
+    );
+}
