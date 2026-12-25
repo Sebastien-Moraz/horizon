@@ -844,24 +844,28 @@ impl Game<'_> {
         pending: Pending,
     ) -> Option<(Holder, Option<[i32; 4]>)> {
         let player_uuid = self.level.player_uuid.unwrap_or([0, 0, 0, 1]);
+        let is_guest = |u| {
+            self.lan.as_ref().is_some_and(|h| {
+                h.hub
+                    .guests
+                    .iter()
+                    .any(|g| horizon_client::lan::playerdata::uuid_ints(g.uuid) == u)
+            })
+        };
+        // The server knows its owner's UUID before the player joins. Keep
+        // both their real and legacy leashes pending until the body exists.
         let owner_uuid = self
             .serving
             .as_ref()
             .map(|s| s.owner)
             .or_else(|| self.lan.as_ref().and_then(|h| h.hub.singleplayer_owner))
-            .map(horizon_client::lan::playerdata::uuid_ints);
+            .map(horizon_client::lan::playerdata::uuid_ints)
+            .filter(|&u| is_guest(u));
         resolve_pending_leash(
             pending,
             player_uuid,
             owner_uuid,
-            |u| {
-                self.lan.as_ref().is_some_and(|h| {
-                    h.hub
-                        .guests
-                        .iter()
-                        .any(|g| horizon_client::lan::playerdata::uuid_ints(g.uuid) == u)
-                })
-            },
+            is_guest,
             |u| self.mob_by_uuid(u),
             |u| self.boat_by_uuid(u),
             |u| self.knot_by_uuid(u),

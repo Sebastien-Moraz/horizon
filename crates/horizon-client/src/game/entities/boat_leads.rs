@@ -631,16 +631,31 @@ mod tests {
             let legacy = uuid_ints(offline_uuid("Player"));
             game.level.player_uuid = Some(legacy);
             game.lan.as_mut().unwrap().hub.singleplayer_owner = Some(12);
-            let mut boat = Boat::new(1, "oak".into(), Vec3::new(6.5, 100.0, 4.5), 0.0);
+            let mut owner = game.lan.as_mut().unwrap().hub.guests.remove(0);
+            let mut boat = Boat::new(1, "oak".into(), Vec3::new(3.0, 64.0, 4.5), 0.0);
             let absent = Pending::Uuid(uuid_ints(offline_uuid("Absent")));
             boat.leash_pending = Some(absent);
-            game.restore_boat_leash(&mut boat, absent);
+            game.tick_boat_leash(&mut boat);
             assert_eq!(boat.leash_pending, Some(absent));
+            // The configured profile can differ from an imported world's player.
+            let mut canonical = Boat::new(2, "oak".into(), Vec3::new(3.0, 64.0, 5.5), 0.0);
+            let actual = Pending::Uuid(uuid_ints(12));
+            canonical.leash_pending = Some(actual);
+            game.tick_boat_leash(&mut canonical);
+            assert_eq!(canonical.leash_pending, Some(actual));
             boat.leash_pending = Some(Pending::Uuid(legacy));
-            game.restore_boat_leash(&mut boat, Pending::Uuid(legacy));
-            assert_eq!(boat.leash, Some(Holder::Player));
-            assert_eq!(boat.leash_player, Some(uuid_ints(12)));
-            assert_eq!(boat.leash_pending, None);
+            game.tick_boat_leash(&mut boat);
+            assert_eq!(boat.leash_pending, Some(Pending::Uuid(legacy)));
+            assert!(game.dropped.is_empty());
+            owner.loaded = true;
+            owner.load_timeout = 0;
+            game.lan.as_mut().unwrap().hub.guests.push(owner);
+            for restored in [&mut boat, &mut canonical] {
+                game.tick_boat_leash(restored);
+                assert_eq!(restored.leash, Some(Holder::Player));
+                assert_eq!(restored.leash_player, Some(uuid_ints(12)));
+                assert_eq!(restored.leash_pending, None);
+            }
         });
     }
 
