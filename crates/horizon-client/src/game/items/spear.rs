@@ -67,7 +67,8 @@ impl Game<'_> {
         if self.start_using_item() {
             let actor = self.lan_acting;
             self.stabbed.retain(|(who, _), _| *who != actor);
-            self.stabbed_nonliving.retain(|(who, _)| *who != actor);
+            self.stabbed_projectiles.retain(|(who, _)| *who != actor);
+            self.stabbed_crystals.retain(|(who, _)| *who != actor);
             if let Some(p) = &self.player {
                 let at = [p.position.x, p.position.y, p.position.z];
                 self.audio.play(kinetic.sound, Some(at), 1.0, 1.0);
@@ -340,13 +341,13 @@ impl Game<'_> {
                     }
                     Target::Projectile(i) => {
                         self.stabbed.insert(key, now);
-                        self.stabbed_nonliving.insert(key);
+                        self.stabbed_projectiles.insert(key);
                         affected |= self.stab_projectile(i, pushes);
                     }
                     Target::Crystal(id) => {
                         if self.stab_crystal(id, amount, damages, pushes, used_hand) {
                             self.stabbed.insert(key, now);
-                            self.stabbed_nonliving.insert(key);
+                            self.stabbed_crystals.insert(key);
                             affected = true;
                         }
                     }
@@ -393,7 +394,11 @@ impl Game<'_> {
     pub(super) fn living_stabbed_count(&self, actor: Option<u32>) -> usize {
         self.stabbed
             .keys()
-            .filter(|key| key.0 == actor && !self.stabbed_nonliving.contains(key))
+            .filter(|key| {
+                key.0 == actor
+                    && !self.stabbed_projectiles.contains(key)
+                    && !self.stabbed_crystals.contains(key)
+            })
             .count()
     }
 
