@@ -717,17 +717,7 @@ impl Game<'_> {
     /// `0.0` differs from vanilla's unanswered `0.0` only in this flag.
     fn destroy_progress_parts(&mut self, pos: [i32; 3]) -> (f32, bool) {
         let state = self.world.block(pos[0], pos[1], pos[2]);
-        let shown = self
-            .lan_acting
-            .and_then(|conn| self.lan.as_ref()?.hub.guest(conn)?.sender.older_client)
-            .and_then(|version| shown_instead(version, state));
-        // An older client sends only START when the displayed block breaks
-        // instantly. Use its hardness and tool rules throughout the dig, but
-        // keep the real state for hooks and the eventual break.
-        let vanilla = match shown {
-            Some(shown) => self.mining_progress(pos, state, shown),
-            None => self.vanilla_destroy_progress(pos, state),
-        };
+        let vanilla = self.vanilla_destroy_progress(pos, state);
         if !crate::game::api_values::block_state::block_listens(
             mod_api::HookId::DestroyProgress,
             state,
@@ -736,7 +726,14 @@ impl Game<'_> {
         }
         let mut answered = None;
         let player = self.own_entity_id() as u32;
-        self.native_destroy_progress(player, pos, state, vanilla, &mut answered);
+        // The part scales the real block's progress. Declining the override
+        // leaves the guest digging the block shown by the adapter.
+        let baseline = if self.shown_mining_state(state).is_some() {
+            self.destroy_progress_for_state(pos, state)
+        } else {
+            vanilla
+        };
+        self.native_destroy_progress(player, pos, state, baseline, &mut answered);
         match answered {
             Some(progress) if progress.is_finite() => (progress.max(0.0), true),
             Some(_) => (0.0, true),
@@ -749,8 +746,22 @@ impl Game<'_> {
         pos: [i32; 3],
         state: horizon_world::registry::BlockStateId,
     ) -> f32 {
-        self.destroy_progress_for_state(pos, state)
+        let shown = self.shown_mining_state(state);
+        // An older client sends only START when the displayed block breaks
+        // instantly. Use its hardness and tool rules throughout the dig, but
+        // keep the real state for hooks and the eventual break.
+        self.mining_progress(pos, state, shown.unwrap_or(state))
     }
+
+    fn shown_mining_state(
+        &self,
+        state: horizon_world::registry::BlockStateId,
+    ) -> Option<horizon_world::registry::BlockStateId> {
+        self.lan_acting
+            .and_then(|conn| self.lan.as_ref()?.hub.guest(conn)?.sender.older_client)
+            .and_then(|version| shown_instead(version, state))
+    }
+
     /// `BlockBehaviour.getDestroyProgress`'s own rule (before any block part) for a supplied
     /// `state` at `pos`, using the acting player's selected hotbar slot (never the offhand),
     /// efficiency, effects, mining modifiers, and harvest / break-speed hooks.
