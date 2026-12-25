@@ -6308,8 +6308,12 @@ impl Hub {
         // move waits for the next tick, but what the client sent right after the
         // action, before that move, is still handled with it, as vanilla handles
         // every packet of the tick in order: the arm swing (it starts the attack
-        // strength again, #7817) and another drop (holding key.drop sends several a
-        // tick; each reads the same position and slot as the one before it, #24560).
+        // strength again, #7817), another drop (holding key.drop sends several a
+        // tick; each reads the same position and slot as the one before it, #24560)
+        // and another dig action: MultiPlayerGameMode.startDestroyBlock sends the
+        // ABORT of a dig it left and the START of the next block together, and a START
+        // left for the next tick behind its ABORT took two server ticks for each
+        // client tick, so insta-mined drops fell further and further behind (#28642).
         loop {
             // What came with the player from another game is done first (`Guest::unhandled`): what is read
             // meanwhile would pile up behind it with its credit given back.
@@ -6328,7 +6332,7 @@ impl Hub {
                     Some(
                         InboxItem::Packet(S::Punch(_), _)
                             | InboxItem::Packet(
-                                S::PlayerAction(play::PlayerAction { action: 4 | 5, .. }),
+                                S::PlayerAction(play::PlayerAction { action: 0..=5, .. }),
                                 _
                             )
                             | InboxItem::Raw(_, _)
