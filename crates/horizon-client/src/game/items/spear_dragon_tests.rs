@@ -97,3 +97,40 @@ fn a_charge_stabs_the_dragon_once_through_its_body() {
         assert!(game.stabbable_dragon_parts().is_empty());
     });
 }
+
+#[test]
+#[ignore = "daily"]
+fn spear_jab_and_charge_break_a_vulnerable_crystal_without_wear() {
+    for charge in [false, true] {
+        with_game(|game| {
+            let at = Vec3::new(0.5, 64.0, 0.5);
+            game.player = Some(PlayerMotion::new(game.motion, at).unwrap());
+            game.world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            game.previous_position = at;
+            (game.yaw, game.pitch) = (0.0, 0.0);
+            game.creative = false;
+            game.attack_ticks = 100;
+            let spear = ItemStack::new("minecraft:iron_spear", 1);
+            game.inventory[game.selected] = Some(spear.clone());
+            game.apply_equipment();
+            for id in [41, 42] {
+                let mut crystal =
+                    super::dragon::Crystal::new(id, Vec3::new(0.5, 64.5, 4.0), false, 0);
+                crystal.invulnerable = id == 41;
+                game.crystals.push(crystal);
+            }
+            if charge {
+                game.using = Some((game.selected, 0));
+                game.previous_position = Vec3::new(0.5, 64.0, 0.2);
+                game.spear_tick(&spear, 12);
+            } else {
+                assert!(game.jab().is_some());
+            }
+            assert_eq!(game.crystals.len(), 1);
+            assert_eq!(game.crystals[0].id, 41);
+            assert_eq!(wear(game), 0);
+        });
+    }
+}
