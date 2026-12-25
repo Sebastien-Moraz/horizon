@@ -134,3 +134,56 @@ fn spear_jab_and_charge_break_a_vulnerable_crystal_without_wear() {
         });
     }
 }
+
+#[test]
+#[ignore = "daily"]
+fn removing_a_crystal_during_a_jab_spares_its_neighbor() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    struct Remove(Arc<AtomicBool>);
+    #[mod_api::__subscriptions]
+    impl mod_api::Hooks for Remove {
+        fn attack_entity(
+            &self,
+            host: &mut dyn mod_api::ServerHost,
+            event: &mut mod_api::AttackEntityEvent<'_>,
+        ) -> mod_api::Flow {
+            assert_eq!(event.entity, 41);
+            let removed = host.entity(41).is_some_and(|entity| entity.discard(host));
+            self.0
+                .store(removed && host.entity(41).is_none(), Ordering::SeqCst);
+            mod_api::Flow::Continue
+        }
+    }
+    let removed = Arc::new(AtomicBool::new(false));
+    let mods = vec![mod_api::ModEntry::new(
+        "remove-crystal",
+        Box::new(Remove(removed.clone())),
+    )];
+    mod_platform::testing::with_mods(mods.into(), || {
+        with_game(|game| {
+            let at = Vec3::new(0.5, 64.0, 0.5);
+            game.player = Some(PlayerMotion::new(game.motion, at).unwrap());
+            game.world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            game.previous_position = at;
+            (game.yaw, game.pitch) = (0.0, 0.0);
+            game.attack_ticks = 100;
+            game.inventory[game.selected] = Some(ItemStack::new("minecraft:iron_spear", 1));
+            game.apply_equipment();
+            for (id, x) in [(41, 0.5), (42, 3.5)] {
+                game.crystals.push(super::dragon::Crystal::new(
+                    id,
+                    Vec3::new(x, 64.5, 4.0),
+                    false,
+                    0,
+                ));
+            }
+            game.jab();
+            assert!(removed.load(Ordering::SeqCst));
+            game.native_removals_flush();
+            assert_eq!(game.player.as_ref().unwrap().health.health(), 20.0);
+            assert_eq!(game.crystals.iter().map(|c| c.id).collect::<Vec<_>>(), [42]);
+        })
+    });
+}

@@ -469,18 +469,34 @@ impl Game<'_> {
     /// current index from the entity id just before applying the hit.
     fn stab_crystal(&mut self, id: u32, base: f32, damage: bool, push: bool, hand: Hand) -> bool {
         const KIND: &str = "minecraft:end_crystal";
-        let Some(i) = self.crystals.iter().position(|c| c.id == id) else {
+        let Some(pos) = self
+            .crystals
+            .iter()
+            .find(|c| c.id == id)
+            .map(|c| c.position)
+        else {
             return false;
         };
-        let pos = self.crystals[i].position;
         let at = [pos.x, pos.y, pos.z];
         let mut canceled = false;
         self.native_attack_entity(self.dim.id(), id as i32, KIND, at, &mut canceled);
         if canceled || self.player.is_none() {
             return false;
         }
+        // A discarded crystal's row can survive until the removal sweep.
+        if self
+            .persist
+            .removals
+            .contains(&super::commands::Target::Crystal(id))
+        {
+            return false;
+        }
         let magic = self.enchant_damage_bonus(KIND, None);
         let (base, magic) = self.scaled_stab(base, magic, hand);
+        let weapon = self.held().cloned();
+        let Some(i) = self.crystals.iter().position(|c| c.id == id) else {
+            return false;
+        };
         let hurt = damage
             && matches!(
                 self.hit_special(
@@ -503,7 +519,17 @@ impl Game<'_> {
             self.critical_hit(self.lan_acting, id as i32, at, 2.0, 2.0, true);
         }
         self.set_player_hurt_target(None);
-        if hurt && let Some(stack) = self.held().cloned() {
+        if hurt && let Some(stack) = weapon {
+            self.dispatch_weapon_post_attack(
+                &stack,
+                self.own_entity_id() as u32,
+                "minecraft:player",
+                id,
+                KIND,
+                Some(at),
+                "minecraft:spear",
+                None,
+            );
             self.post_attack_bursts(
                 &stack,
                 KIND,
