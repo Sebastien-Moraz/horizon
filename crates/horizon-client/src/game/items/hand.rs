@@ -724,7 +724,10 @@ impl Game<'_> {
         // An older client sends only START when the displayed block breaks
         // instantly. Use its hardness and tool rules throughout the dig, but
         // keep the real state for hooks and the eventual break.
-        let vanilla = self.mining_progress(pos, state, shown.unwrap_or(state));
+        let vanilla = match shown {
+            Some(shown) => self.mining_progress(pos, state, shown),
+            None => self.vanilla_destroy_progress(pos, state),
+        };
         if !crate::game::api_values::block_state::block_listens(
             mod_api::HookId::DestroyProgress,
             state,
@@ -739,6 +742,14 @@ impl Game<'_> {
             Some(_) => (0.0, true),
             None => (vanilla, false),
         }
+    }
+    /// `BlockBehaviour.getDestroyProgress`'s own rule, before any block part.
+    fn vanilla_destroy_progress(
+        &mut self,
+        pos: [i32; 3],
+        state: horizon_world::registry::BlockStateId,
+    ) -> f32 {
+        self.destroy_progress_for_state(pos, state)
     }
     /// `BlockBehaviour.getDestroyProgress`'s own rule (before any block part) for a supplied
     /// `state` at `pos`, using the acting player's selected hotbar slot (never the offhand),
