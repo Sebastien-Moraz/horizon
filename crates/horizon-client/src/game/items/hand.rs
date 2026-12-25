@@ -717,7 +717,14 @@ impl Game<'_> {
     /// `0.0` differs from vanilla's unanswered `0.0` only in this flag.
     fn destroy_progress_parts(&mut self, pos: [i32; 3]) -> (f32, bool) {
         let state = self.world.block(pos[0], pos[1], pos[2]);
-        let vanilla = self.vanilla_destroy_progress(pos, state);
+        let shown = self
+            .lan_acting
+            .and_then(|conn| self.lan.as_ref()?.hub.guest(conn)?.sender.older_client)
+            .and_then(|version| shown_instead(version, state));
+        // An older client sends only START when the displayed block breaks
+        // instantly. Use its hardness and tool rules throughout the dig, but
+        // keep the real state for hooks and the eventual break.
+        let vanilla = self.mining_progress(pos, state, shown.unwrap_or(state));
         if !crate::game::api_values::block_state::block_listens(
             mod_api::HookId::DestroyProgress,
             state,
@@ -733,14 +740,6 @@ impl Game<'_> {
             None => (vanilla, false),
         }
     }
-    /// `BlockBehaviour.getDestroyProgress`'s own rule, before any block part.
-    fn vanilla_destroy_progress(
-        &mut self,
-        pos: [i32; 3],
-        state: horizon_world::registry::BlockStateId,
-    ) -> f32 {
-        self.destroy_progress_for_state(pos, state)
-    }
     /// `BlockBehaviour.getDestroyProgress`'s own rule (before any block part) for a supplied
     /// `state` at `pos`, using the acting player's selected hotbar slot (never the offhand),
     /// efficiency, effects, mining modifiers, and harvest / break-speed hooks.
@@ -749,8 +748,17 @@ impl Game<'_> {
         pos: [i32; 3],
         state: horizon_world::registry::BlockStateId,
     ) -> f32 {
-        let facts = self.res.facts().get(state);
-        if facts.hardness == -1.0 {
+        self.mining_progress(pos, state, state)
+    }
+
+    fn mining_progress(
+        &mut self,
+        pos: [i32; 3],
+        state: horizon_world::registry::BlockStateId,
+        shown: horizon_world::registry::BlockStateId,
+    ) -> f32 {
+        let facts = self.res.facts().get(shown);
+        if facts.hardness == -1.0 || self.res.facts().get(state).hardness == -1.0 {
             return 0.0;
         }
         let selected = self.stack_in(self.selected);
@@ -759,7 +767,7 @@ impl Game<'_> {
         let hardness = facts.hardness;
         self.mod_harvest_check(pos, state, &mut harvest);
         let block_break_speed = self.block_break_speed();
-        let facts = self.res.facts().get(state);
+        let facts = self.res.facts().get(shown);
         let selected = self.stack_in(self.selected);
         let tool_speed = self.items().mining_speed(selected, &facts.name);
         let player = horizon_items::mining::DestroySpeedModifiers {
@@ -1539,6 +1547,26 @@ impl HandWorld for GameHands<'_, '_> {
         self.game.heights.item_used(hand);
     }
     fn release_using(&mut self) {}
+}
+
+fn shown_instead(
+    version: horizon_protocol::adapter::ServerVersion,
+    state: horizon_world::registry::BlockStateId,
+) -> Option<horizon_world::registry::BlockStateId> {
+    let ids = version.ids()?;
+    let id = i32::try_from(state.0).ok()?;
+    if ids.block_state.down(id).is_some() {
+        return None;
+    }
+    let old = horizon_protocol::adapter::ids::down_or_substitute(
+        ids.block_state,
+        ids.substitutes.block_state,
+        id,
+    )?;
+    let shown = ids.block_state.up(old)?;
+    Some(horizon_world::registry::BlockStateId(
+        shown.try_into().ok()?,
+    ))
 }
 
 #[cfg(test)]

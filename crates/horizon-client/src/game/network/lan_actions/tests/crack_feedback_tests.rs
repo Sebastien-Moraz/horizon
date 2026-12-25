@@ -951,3 +951,54 @@ fn a_guest_turning_creative_mid_dig_keeps_started_dig_until_stop() {
         },
     );
 }
+
+#[test]
+#[ignore = "daily"]
+fn substituted_snow_bricks_break_on_start_alone() {
+    with_dig_game(
+        "snow-bricks",
+        &[([0.5, 101.0, 0.5], "minecraft:overworld")],
+        |game, _, pos, _| {
+            let snow = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:snow_bricks")
+                .unwrap();
+            let wall = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:snow_brick_wall")
+                .unwrap();
+            game.world.set(0, 100, 0, snow).unwrap();
+            game.lan.as_mut().unwrap().hub.guests.update(0, |g| {
+                g.inventory[g.selected] = Some(horizon_client::items::ItemStack::new(
+                    "minecraft:diamond_shovel",
+                    1,
+                ));
+            });
+            game.tick_guests();
+            // The same shovel cannot instantly mine real snow bricks or the
+            // diorite wall shown in place of a snow brick wall.
+            assert!(game.as_guest(1, |g| g.destroy_progress(pos)).unwrap() < 1.0);
+            game.lan.as_mut().unwrap().hub.guests.update(0, |g| {
+                g.sender.older_client = Some(horizon_protocol::adapter::ServerVersion::V26_3);
+            });
+            game.world.set(0, 100, 0, wall).unwrap();
+            assert!(game.as_guest(1, |g| g.destroy_progress(pos)).unwrap() < 1.0);
+            game.world.set(0, 100, 0, snow).unwrap();
+            game.lan_guest_packet(
+                1,
+                S::PlayerAction(play::PlayerAction {
+                    action: 0,
+                    pos,
+                    direction: 1,
+                    sequence: 1,
+                }),
+            );
+            game.tick_guests();
+            assert!(game.res.facts().is_air(game.world.block(0, 100, 0)));
+        },
+    );
+}
