@@ -1449,11 +1449,7 @@ pub fn stored_stack(m: &Mob, slot: usize) -> Option<crate::items::ItemStack> {
         return None;
     }
     let mut stack = m.extra.slot_stack(slot)?.clone();
-    if stack.damage == 0
-        && stack.count <= 1
-        && stack.extra.is_none()
-        && !stack.stack_id.is_tracked()
-    {
+    if stack.damage == 0 && stack.count <= 1 && stack.extra.is_none() {
         return None;
     }
     let index = gear_slot(slot);
@@ -1472,6 +1468,7 @@ pub fn stored_stack(m: &Mob, slot: usize) -> Option<crate::items::ItemStack> {
 pub fn item_stack(m: &Mob, slot: usize) -> Option<crate::items::ItemStack> {
     stored_stack(m, slot).or_else(|| {
         let mut stack = crate::items::ItemStack::new(&item(m, slot)?, 1);
+        stack.stack_id = m.extra.slot_stack(slot)?.stack_id;
         stack.set_crafting_enchantments(slot_enchantments(m, slot));
         if let Some(trim) = gear::gear(m).and_then(|g| g.trims[gear_slot(slot)].clone()) {
             stack.data_mut().trim = Some(trim);
